@@ -45,7 +45,7 @@ return `<h1>Сегодня</h1><div class="c">Выполнено ${n} из ${b.l
 day(){return `<h1>Мой день</h1><div class="r"><input class="g" type="date" id="date" value="${date}"><input type="time" id="start" value="${day().start}"></div><h2>Перетащите на шкалу или нажмите</h2><div class="pool" id="pool">${due().map(h=>`<div data-h="${h.id}">${esc(h.name)} <small>${h.min} мин</small></div>`).join('')}</div><form class="r" data-f="task" style="margin-top:8px"><input class="g" name="name" placeholder="Разовое дело" required><input name="min" type="number" min="5" value="30" style="width:70px" required><button class="p">Добавить</button></form><h2>Шкала дня</h2><div id="line">${timeline()}</div>`},
 goals(){return `<h1>Цели</h1>${D.goals.map(g=>`<div class="c" data-id="${g.id}"><div class="r"><div class="g">${esc(g.name)}<br><small>цель ${g.target}</small></div><input type="number" data-a="cur" value="${g.cur}" style="width:80px"><button data-a="gdel">✕</button></div><div class="bar"><i style="width:${Math.max(0,Math.min(100,(g.cur-g.start)/(g.target-g.start||1)*100))}%"></i></div></div>`).join('')}<form class="c r" data-f="goal"><input class="g" name="name" placeholder="Новая цель" required><input name="target" type="number" placeholder="Цифра" style="width:90px" required><button class="p">Добавить</button></form>`},
 habits(){return `<h1>Привычки</h1>${D.habits.map(h=>`<div class="c r" data-id="${h.id}"><input type="checkbox" data-a="on" ${h.on?'checked':''}><div class="g">${esc(h.name)}<br><small>${h.min} мин, дни ${h.days}</small></div><button data-a="hedit">✎</button><button data-a="hdel">✕</button></div>`).join('')}<form class="c" data-f="habit"><input type="hidden" name="id"><div class="r"><input class="g" name="name" placeholder="Название" required><input name="min" type="number" min="5" placeholder="мин" style="width:70px" required></div><p><small>Дни: 1 понедельник … 7 воскресенье</small></p><div class="r"><input class="g" name="days" value="1234567" pattern="[1-7]+" required><button class="p">Сохранить</button></div></form>`}};
-function render(){$('#app').innerHTML=views[tab]();$('#nav').hidden=false;$('#nav').innerHTML=[['today','Сегодня'],['day','День'],['goals','Цели'],['habits','Привычки']].map(([k,v])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${v}</button>`).join('');
+function render(){$('#app').innerHTML=views[tab]();$('#nav').hidden=false;$('#nav').innerHTML=[['today','Сегодня'],['day','День'],['feed','Лента'],['goals','Цели'],['more','Ещё']].map(([k,v])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${v}</button>`).join('');
 if(tab!=='day')return;
 Sortable.create($('#pool'),{group:{name:'d',pull:'clone',put:false},sort:false,delay:120,delayOnTouchOnly:true});
 Sortable.create($('#line'),{group:'d',handle:'.h',draggable:'.blk',onAdd(e){const h=D.habits.find(x=>x.id===e.item.dataset.h);add(h,e.newDraggableIndex);save();setTimeout(render)},onUpdate(){const ids=[...document.querySelectorAll('#line .blk')].map(x=>x.dataset.id);edit().blocks.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));save();setTimeout(render)}})}
@@ -54,7 +54,7 @@ if(t.dataset.tab){tab=t.dataset.tab;return render()}
 const p=t.closest('[data-h]');if(p){add(D.habits.find(h=>h.id===p.dataset.h))}
 else if(a==='main'){const b=find(id);if(!b.main&&day().blocks.filter(x=>x.main).length>=3)return alert('Главных дел не больше трёх');b.main=!b.main}
 else if(a==='del')edit().blocks=day().blocks.filter(b=>b.id!==id);
-else if(a==='time'){const s=t.closest('.blk');s.insertAdjacentHTML('beforeend',`<input type="time" data-a="at" value="${find(id).at||''}">`);t.remove();return}
+else if(a==='time'){const s=t.closest('.blk');s.insertAdjacentHTML('beforeend',`<input type="time" data-a="at" value="${find(id).at||''}"><input type="date" data-a="move" aria-label="Перенести на дату">`);t.remove();return}
 else if(a==='gdel'&&confirm('Удалить цель?'))D.goals=D.goals.filter(g=>g.id!==id);
 else if(a==='hdel'&&confirm('Удалить привычку?'))D.habits=D.habits.filter(h=>h.id!==id);
 else if(a==='hedit'){const h=D.habits.find(x=>x.id===id),f=$('[data-f=habit]');for(const k of ['id','name','min','days'])f.elements[k].value=h[k];return f.scrollIntoView()}
@@ -73,6 +73,5 @@ async function start(){const{data:{session}}=await sb.auth.getSession();
 if(!session){$('#app').innerHTML='<h1>Вход</h1><form class="c" data-f="login"><p><input name="email" type="email" placeholder="Email" required></p><p><input name="password" type="password" placeholder="Пароль" required></p><button class="p">Войти</button></form>';return}
 user=session.user;const{data,error}=await sb.from('app_state').select('data').maybeSingle();
 if(error){$('#app').textContent='Не удалось загрузить: '+error.message+'. Проверьте, выполнен ли setup.sql, и откройте заново.';return}
-D=data?.data||seed();render()}
-start();
-</script></body></html>
+D=data?.data||seed();D.sleep||={};D.hist||={};D.reviews||={};render()}
+</script><script src="cards.js?v=2"></script><script src="extra.js?v=2"></script><script>start()</script></body></html>
