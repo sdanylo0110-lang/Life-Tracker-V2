@@ -39,18 +39,24 @@ const edit=()=>D.days[date]||=day();
 function save(){clearTimeout(timer);timer=setTimeout(push,500)}
 async function push(){clearTimeout(timer);timer=0;const{error}=await sb.from('app_state').upsert({user_id:user.id,data:D,updated_at:new Date()});if(error)alert('Не сохранено: '+error.message)}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&timer)push()});
-function add(h,at){const b=edit().blocks;b.splice(at??b.length,0,{id:uid(),hid:h.id,name:h.name,min:h.min,done:false,main:false})}
+let nextAt=null;
+const endOf=b=>b?hm(b.at)+b.min:null,fit=n=>clock(Math.max(0,Math.min(1439,n)));
+const byTime=a=>a.sort((x,y)=>hm(x.at)-hm(y.at));
+const freeTime=()=>{const b=day().blocks;return b.length?fit(Math.max(...b.map(endOf))):day().start};
+const slot=(list,i,min)=>list[i-1]?fit(endOf(list[i-1])):list[i]?fit(hm(list[i].at)-min):day().start;
+function add(h,i){const b=edit().blocks,at=nextAt||(i==null?freeTime():slot(b,i,h.min));b.push({id:uid(),hid:h.id,name:h.name,min:h.min,at,done:false,main:false});byTime(b);nextAt=null}
+function freeze(){for(const d of Object.values(D.days)){let cur=hm(d.start);for(const b of d.blocks){if(!b.at)b.at=fit(cur);cur=hm(b.at)+b.min}byTime(d.blocks)}}
 const find=id=>day().blocks.find(b=>b.id===id);
 const due=()=>{const w=String(new Date(date+'T12:00').getDay()||7),used=day().blocks.map(b=>b.hid);return D.habits.filter(h=>h.on&&h.days.includes(w)&&!used.includes(h.id))};
 const blockRow=(b,time)=>`<div class="blk" data-id="${b.id}">${time?'<span class="h">≡</span>':''}<input type="checkbox" data-a="done" ${b.done?'checked':''}><div class="g">${esc(b.name)}<br><small>${time||b.min+' мин'}</small></div>${time?`<button data-a="main" aria-label="Главное дело">${b.main?'★':'☆'}</button><button data-a="time" aria-label="Изменить">⋯</button>`:''}</div>`;
-function timeline(){let cur=hm(day().start),out='';for(const b of day().blocks){const s=b.at?Math.max(cur,hm(b.at)):cur;if(s>cur)out+=`<div class="gap">Свободно ${s-cur} мин</div>`;out+=blockRow(b,clock(s)+'–'+clock(s+b.min));cur=s+b.min}return out}
+function timeline(){let end=null,out='';for(const b of byTime(day().blocks)){const t=hm(b.at);if(end!=null&&t>end)out+=`<div class="gap">Свободно ${t-end} мин</div>`;if(end!=null&&t<end)out+=`<div class="gap" style="color:#f0503c">Пересекается на ${Math.min(end-t,b.min)} мин</div>`;out+=blockRow(b,b.at+'–'+clock(t+b.min));end=Math.max(end??0,t+b.min)}return out}
 const views={
 today(){date=iso(new Date());const b=day().blocks,m=b.filter(x=>x.main),n=b.filter(x=>x.done).length,sl=last(7).filter(d=>D.sleep[d]),elo=D.goals[1];
 const i=Math.max(0,Math.round((at(date)-at('2026-12-25'))/DAY)),t=TASKS[i%TASKS.length],me=D.task[date]||{};
 return `<div class="lb">${new Date().toLocaleDateString('ru',{weekday:'long',day:'numeric',month:'long'})}</div><h1>Сегодня</h1><div class="tiles"><div><span class="lb">Сделано</span><b>${n}/${b.length}</b></div><div><span class="lb">Процент</span><b style="color:var(--gr)">${b.length?Math.round(n/b.length*100):0}%</b></div><div><span class="lb">Сон, 7 дней</span><b>${sl.length?(sl.reduce((a,d)=>a+D.sleep[d],0)/sl.length).toFixed(1):'—'}</b></div><div><span class="lb">${elo?esc(elo.name):'Цель'}</span><b>${elo?elo.cur:'—'}</b></div></div>
 <h2>Задача дня</h2><div class="c"><p style="margin-top:0;font-size:18px">${t[0]}</p><div class="r"><input class="g" id="ans" inputmode="decimal" placeholder="Ваш ответ" value="${esc(me.ans||'')}"><button class="p" data-check="${t[1]}">Проверить</button></div><small>${me.ans==null?'Думайте в течение дня.':me.ok?'Верно.':'Пока неверно, подумайте ещё.'}${i?' Вчерашний ответ: '+TASKS[(i-1)%TASKS.length][1]:''}</small></div>
 ${b.length?`<h2>Главные дела</h2>${m.map(x=>blockRow(x)).join('')||'<small>Отметьте ☆ до трёх дел в разделе «План».</small>'}<h2>Остальное</h2>${b.filter(x=>!x.main).map(x=>blockRow(x)).join('')}`:'<p><button class="p" data-tab="day" style="width:100%">Собрать сегодняшний день</button></p>'}`},
-day(){return `<h1>Мой день</h1><div class="r"><input class="g" type="date" id="date" value="${date}"><input type="time" id="start" value="${day().start}" aria-label="Начало дня"></div><h2>1. Нажмите на дело, чтобы добавить</h2><div class="pool" id="pool">${due().map(h=>`<div data-h="${h.id}">+ ${esc(h.name)} <small>${h.min} мин</small></div>`).join('')||'<small>Все привычки этого дня уже в расписании.</small>'}</div><form class="r" data-f="task" style="margin-top:10px"><input class="g" name="name" placeholder="Своё дело" required><input name="min" type="number" min="5" value="30" style="width:70px" aria-label="Минуты" required><button class="p">+</button></form><h2>2. Расписание: тяните за ≡</h2><div id="line">${timeline()}</div>`},
+day(){return `<h1>Мой день</h1><div class="r"><input class="g" type="date" id="date" value="${date}"></div><div class="r" style="margin-top:10px"><span class="g">Во сколько поставить новое дело</span><input type="time" id="start" value="${nextAt||freeTime()}"></div><h2>1. Нажмите на дело, чтобы добавить</h2><div class="pool" id="pool">${due().map(h=>`<div data-h="${h.id}">+ ${esc(h.name)} <small>${h.min} мин</small></div>`).join('')||'<small>Все привычки этого дня уже в расписании.</small>'}</div><form class="r" data-f="task" style="margin-top:10px"><input class="g" name="name" placeholder="Своё дело" required><input name="min" type="number" min="5" value="30" style="width:70px" aria-label="Минуты" required><button class="p">+</button></form><h2>2. Расписание: двигается только то дело, которое вы тянете за ≡</h2><div id="line">${timeline()}</div>`},
 goals(){return `<h1>Цели</h1>${D.goals.map(g=>`<div class="c" data-id="${g.id}"><div class="r"><div class="g">${esc(g.name)}<br><small>цель ${g.target}</small></div><input type="number" data-a="cur" value="${g.cur}" style="width:80px"><button data-a="gdel">✕</button></div><div class="bar"><i style="width:${Math.max(0,Math.min(100,(g.cur-g.start)/(g.target-g.start||1)*100))}%"></i></div></div>`).join('')}<form class="c r" data-f="goal"><input class="g" name="name" placeholder="Новая цель" required><input name="target" type="number" placeholder="Цифра" style="width:90px" required><button class="p">Добавить</button></form>`},
 habits(){return `<h1>Привычки</h1>${D.habits.map(h=>`<div class="c r" data-id="${h.id}"><input type="checkbox" data-a="on" ${h.on?'checked':''}><div class="g">${esc(h.name)}<br><small>${h.min} мин, дни ${h.days}</small></div><button data-a="hedit">✎</button><button data-a="hdel">✕</button></div>`).join('')}<form class="c" data-f="habit"><input type="hidden" name="id"><div class="r"><input class="g" name="name" placeholder="Название" required><input name="min" type="number" min="5" placeholder="мин" style="width:70px" required></div><p><small>Дни: 1 понедельник … 7 воскресенье</small></p><div class="r"><input class="g" name="days" value="1234567" pattern="[1-7]+" required><button class="p">Сохранить</button></div></form>`}};
 const ICON={today:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',day:'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',goals:'M12 3a9 9 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0',stats:'M4 4v16h16M7 15l4-5 3 3 5-7'};
@@ -60,7 +66,7 @@ $('#app').innerHTML=(SUB[grp]?`<div class="seg">${SUB[grp].map(([k,v])=>`<button
 $('#nav').hidden=false;$('#nav').innerHTML=[['today','Сегодня'],['day','План'],['goals','Цели'],['stats','Статистика']].map(([k,v])=>`<button data-tab="${k}" class="${k===grp?'on':''}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="${ICON[k]}"/></svg>${v}</button>`).join('');
 if(tab!=='day')return;
 Sortable.create($('#pool'),{group:{name:'d',pull:'clone',put:false},sort:false,delay:120,delayOnTouchOnly:true});
-Sortable.create($('#line'),{group:'d',handle:'.h',draggable:'.blk',onAdd(e){const h=D.habits.find(x=>x.id===e.item.dataset.h);add(h,e.newDraggableIndex);save();setTimeout(render)},onUpdate(){const ids=[...document.querySelectorAll('#line .blk')].map(x=>x.dataset.id);edit().blocks.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));save();setTimeout(render)}})}
+Sortable.create($('#line'),{group:'d',handle:'.h',draggable:'.blk',onAdd(e){const h=D.habits.find(x=>x.id===e.item.dataset.h);add(h,e.newDraggableIndex);save();setTimeout(render)},onUpdate(e){const b=edit().blocks,[m]=b.splice(e.oldDraggableIndex,1);m.at=slot(b,e.newDraggableIndex,m.min);byTime(b);save();setTimeout(render)}})}
 document.addEventListener('click',e=>{const t=e.target,a=t.dataset.a,id=t.closest('[data-id]')?.dataset.id;
 if(t.dataset.tab){tab=t.dataset.tab;return render()}
 const p=t.closest('[data-h]');if(p){add(D.habits.find(h=>h.id===p.dataset.h))}
@@ -72,8 +78,10 @@ else if(a==='hdel'&&confirm('Удалить привычку?'))D.habits=D.habit
 else if(a==='hedit'){const h=D.habits.find(x=>x.id===id),f=$('[data-f=habit]');for(const k of ['id','name','min','days'])f.elements[k].value=h[k];return f.scrollIntoView()}
 else return;save();render()});
 document.addEventListener('change',e=>{const t=e.target,a=t.dataset.a,id=t.closest('[data-id]')?.dataset.id;
-if(t.id==='date'){date=t.value||date;return render()}
-if(t.id==='start')edit().start=t.value||'08:00';else if(a==='done')find(id).done=t.checked;else if(a==='at')find(id).at=t.value;
+if(t.id==='date'){date=t.value||date;nextAt=null;return render()}
+if(t.id==='start'){nextAt=t.value||null;return}
+if(a==='at'&&!t.value)return;
+if(a==='done')find(id).done=t.checked;else if(a==='at')find(id).at=t.value;
 else if(a==='cur')D.goals.find(g=>g.id===id).cur=+t.value;else if(a==='on')D.habits.find(h=>h.id===id).on=t.checked;else return;save();render()});
 document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,v=Object.fromEntries(new FormData(f));
 if(f.dataset.f==='login'){const{error}=await sb.auth.signInWithPassword(v);return error?alert('Не удалось войти: '+error.message):start()}
@@ -85,5 +93,5 @@ async function start(){const{data:{session}}=await sb.auth.getSession();
 if(!session){$('#app').innerHTML='<h1>Вход</h1><form class="c" data-f="login"><p><input name="email" type="email" placeholder="Email" required></p><p><input name="password" type="password" placeholder="Пароль" required></p><button class="p">Войти</button></form>';return}
 user=session.user;const{data,error}=await sb.from('app_state').select('data').maybeSingle();
 if(error){$('#app').textContent='Не удалось загрузить: '+error.message+'. Проверьте, выполнен ли setup.sql, и откройте заново.';return}
-D=data?.data||seed();D.sleep||={};D.hist||={};D.reviews||={};D.task||={};render()}
-</script><script src="tasks.js?v=3"></script><script src="extra.js?v=3"></script><script>start()</script></body></html>
+D=data?.data||seed();D.sleep||={};D.hist||={};D.reviews||={};D.task||={};freeze();render()}
+</script><script src="tasks.js?v=4"></script><script src="extra.js?v=4"></script><script>start()</script></body></html>
